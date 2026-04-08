@@ -2,7 +2,8 @@ const STORAGE_KEYS = {
   draft: "draft:text",
   media: "draft:media",
   customSites: "sites:custom",
-  removedBuiltinSiteKeys: "sites:removedBuiltins"
+  removedBuiltinSiteKeys: "sites:removedBuiltins",
+  pendingCustomSite: "sites:pendingAdd"
 };
 
 const BUILTIN_SITES = [
@@ -56,7 +57,6 @@ const mediaPickerTitle = document.querySelector("#mediaPickerTitle");
 const mediaPickerHint = document.querySelector("#mediaPickerHint");
 const mediaPickerAction = document.querySelector("#mediaPickerAction");
 const draftStats = document.querySelector("#draftStats");
-const statusBanner = document.querySelector("#statusBanner");
 const clearDraftButton = document.querySelector("#clearDraftButton");
 const copyTextButton = document.querySelector("#copyTextButton");
 const siteList = document.querySelector("#siteList");
@@ -70,9 +70,13 @@ void init();
 
 async function init() {
   await hydrateState();
+  const recoveredSite = await recoverPendingCustomSite();
   bindEvents();
   renderAll();
   await refreshActiveTab();
+  if (recoveredSite) {
+    showBanner(`已完成 ${recoveredSite.label} 的授权并保存站点。`);
+  }
 }
 
 function bindEvents() {
@@ -396,22 +400,26 @@ async function handleAddSiteSubmit(event) {
     return;
   }
 
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.pendingCustomSite]: site
+  });
+
   const granted = await chrome.permissions.request({
     origins: [site.originPattern]
   });
   if (!granted) {
+    await chrome.storage.local.remove(STORAGE_KEYS.pendingCustomSite);
     showBanner("没有拿到该站点权限，无法保存。", true);
     return;
   }
 
-  state.customSites = [...state.customSites, site];
-  await chrome.storage.local.set({
-    [STORAGE_KEYS.customSites]: state.customSites
-  });
+  const result = await persistCustomSite(site);
+  state.customSites = result.sites;
+  await chrome.storage.local.remove(STORAGE_KEYS.pendingCustomSite);
 
   closeAddSiteForm();
   renderSites();
-  showBanner(`已添加 ${site.label}。`);
+  showBanner(`已添加 ${result.site.label}。`);
 }
 
 async function removeSite(site) {
@@ -484,10 +492,60 @@ function detectActiveSiteId() {
   return getAllSites().find((site) => matchesSite(state.activeTabUrl, site.hosts))?.id || "";
 }
 
-function showBanner(message, isError = false) {
-  statusBanner.hidden = false;
-  statusBanner.textContent = message;
-  statusBanner.classList.toggle("is-error", Boolean(isError));
+function showBanner() {}
+
+async function recoverPendingCustomSite() {
+  const siteStore = await chrome.storage.local.get(STORAGE_KEYS.pendingCustomSite);
+  const pendingSite = siteStore[STORAGE_KEYS.pendingCustomSite];
+  if (!pendingSite) {
+    return null;
+  }
+
+  let site;
+  try {
+    site = normalizeCustomSiteRecord(pendingSite);
+  } catch (error) {
+    await chrome.storage.local.remove(STORAGE_KEYS.pendingCustomSite);
+    return null;
+  }
+
+  const hasPermission = await chrome.permissions.contains({
+    origins: [site.originPattern]
+  });
+  if (!hasPermission) {
+    await chrome.storage.local.remove(STORAGE_KEYS.pendingCustomSite);
+    return null;
+  }
+
+  const result = await persistCustomSite(site);
+  state.customSites = result.sites;
+  await chrome.storage.local.remove(STORAGE_KEYS.pendingCustomSite);
+  return result.site;
+}
+
+async function persistCustomSite(site) {
+  const normalizedSite = normalizeCustomSiteRecord(site);
+  const siteStore = await chrome.storage.local.get(STORAGE_KEYS.customSites);
+  const storedSites = Array.isArray(siteStore[STORAGE_KEYS.customSites]) ? siteStore[STORAGE_KEYS.customSites] : [];
+  const existingSite = storedSites.find((item) => item?.url === normalizedSite.url) || null;
+  if (existingSite) {
+    return {
+      added: false,
+      site: existingSite,
+      sites: storedSites
+    };
+  }
+
+  const nextSites = [...storedSites, normalizedSite];
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.customSites]: nextSites
+  });
+
+  return {
+    added: true,
+    site: normalizedSite,
+    sites: nextSites
+  };
 }
 
 async function persistTextDraft() {
@@ -594,6 +652,19 @@ function buildCustomSite(labelValue, urlValue) {
     throw new Error("站点名称和地址不能为空。");
   }
 
+  return normalizeCustomSiteRecord({
+    label,
+    url: rawUrl
+  });
+}
+
+function normalizeCustomSiteRecord(site = {}) {
+  const label = `${site.label || ""}`.trim();
+  const rawUrl = `${site.url || ""}`.trim();
+  if (!label || !rawUrl) {
+    throw new Error("站点名称和地址不能为空。");
+  }
+
   const normalizedUrl = rawUrl.match(/^https?:\/\//i) ? rawUrl : `https://${rawUrl}`;
   const parsed = new URL(normalizedUrl);
   if (!["http:", "https:"].includes(parsed.protocol)) {
@@ -604,7 +675,7 @@ function buildCustomSite(labelValue, urlValue) {
   const hostname = parsed.hostname.replace(/^www\./, "");
   return {
     type: "custom",
-    id: `custom:${crypto.randomUUID()}`,
+    id: `${site.id || `custom:${crypto.randomUUID()}`}`,
     label,
     url: parsed.toString(),
     hosts: [hostname],

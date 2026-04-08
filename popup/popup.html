@@ -1,92 +1,93 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Manual Multi Poster</title>
-    <link rel="stylesheet" href="popup.css">
-  </head>
-  <body>
-    <main class="shell">
-      <section class="panel draft-panel">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Multi Poster</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+
+<body>
+  <main class="shell">
+    <section class="panel draft-panel">
+      <label class="field">
+        <span>正文</span>
+        <textarea id="bodyInput" rows="1" placeholder="输入要发布的主文案。支持换行、表情、短链接等。"></textarea>
+      </label>
+
+      <div class="field-grid">
         <label class="field">
-          <span>正文</span>
-          <textarea id="bodyInput" rows="1" placeholder="输入要发布的主文案。支持换行、表情、短链接等。"></textarea>
+          <span>链接</span>
+          <input id="linkInput" type="text" placeholder="https://example.com">
         </label>
 
-        <div class="field-grid">
-          <label class="field">
-            <span>链接</span>
-            <input id="linkInput" type="text" placeholder="https://example.com">
+        <label class="field">
+          <span>话题</span>
+          <input id="hashtagsInput" type="text" placeholder="新品发布，今日上线，BuildInPublic">
+        </label>
+      </div>
+
+      <div class="field">
+        <span>图片 / 视频</span>
+        <div class="upload-picker">
+          <input id="mediaInput" class="visually-hidden-input" type="file" accept="image/*,video/*" multiple>
+          <label class="upload-dropzone" for="mediaInput">
+            <span class="upload-visual" aria-hidden="true"></span>
+            <span class="upload-copy">
+              <strong id="mediaPickerTitle">选择图片或视频</strong>
+              <span id="mediaPickerHint">支持多选，建议先准备好素材再发布。</span>
+            </span>
+            <span id="mediaPickerAction" class="upload-button-chip">浏览文件</span>
           </label>
-
-          <label class="field">
-            <span>话题</span>
-            <input id="hashtagsInput" type="text" placeholder="新品发布，今日上线，BuildInPublic">
-          </label>
         </div>
+      </div>
 
-        <div class="field">
-          <span>图片 / 视频</span>
-          <div class="upload-picker">
-            <input id="mediaInput" class="visually-hidden-input" type="file" accept="image/*,video/*" multiple>
-            <label class="upload-dropzone" for="mediaInput">
-              <span class="upload-visual" aria-hidden="true"></span>
-              <span class="upload-copy">
-                <strong id="mediaPickerTitle">选择图片或视频</strong>
-                <span id="mediaPickerHint">支持多选，建议先准备好素材再发布。</span>
-              </span>
-              <span id="mediaPickerAction" class="upload-button-chip">浏览文件</span>
-            </label>
-          </div>
+      <div class="media-head">
+        <span>媒体预览</span>
+        <span id="mediaMeta" class="media-meta">未选择媒体</span>
+      </div>
+      <div id="mediaList" class="media-list empty">
+        <p class="empty-state">先选好图片或视频，再到下方站点填充。</p>
+      </div>
+
+      <div class="tools">
+        <div class="tool-actions">
+          <button id="copyTextButton" class="secondary-button" type="button">复制组合文案</button>
+          <button id="clearDraftButton" class="ghost-button" type="button">清空</button>
         </div>
+        <p id="draftStats" class="stats">0 字</p>
+      </div>
+    </section>
 
-        <div class="media-head">
-          <span>媒体预览</span>
-          <span id="mediaMeta" class="media-meta">未选择媒体</span>
+    <section class="panel sites-panel">
+      <div class="sites-toolbar">
+        <button id="toggleAddSiteButton" class="ghost-button" type="button">添加站点</button>
+      </div>
+
+      <form id="addSiteForm" class="add-site-form" hidden>
+        <label class="field">
+          <span>站点名称</span>
+          <input id="siteNameInput" type="text" placeholder="例如 Reddit">
+        </label>
+
+        <label class="field">
+          <span>站点地址</span>
+          <input id="siteUrlInput" type="text" placeholder="https://www.reddit.com/submit">
+        </label>
+        <p class="field-tip">优先填能直接进入发帖页的完整地址；如果站点首页就能发，也可以只填域名。</p>
+
+        <div class="site-form-actions">
+          <button id="saveSiteButton" class="primary-button" type="submit">保存站点</button>
+          <button id="cancelAddSiteButton" class="ghost-button" type="button">取消</button>
         </div>
-        <div id="mediaList" class="media-list empty">
-          <p class="empty-state">先选好图片或视频，再到下方站点填充。</p>
-        </div>
+      </form>
 
-        <div class="tools">
-          <div class="tool-actions">
-            <button id="copyTextButton" class="secondary-button" type="button">复制组合文案</button>
-            <button id="clearDraftButton" class="ghost-button" type="button">清空</button>
-          </div>
-          <p id="draftStats" class="stats">0 字</p>
-        </div>
-      </section>
+      <div id="siteList" class="site-list"></div>
+    </section>
+  </main>
 
-      <section class="panel sites-panel">
-        <div class="sites-toolbar">
-          <button id="toggleAddSiteButton" class="ghost-button" type="button">添加站点</button>
-        </div>
+  <script src="popup.js"></script>
+</body>
 
-        <form id="addSiteForm" class="add-site-form" hidden>
-          <label class="field">
-            <span>站点名称</span>
-            <input id="siteNameInput" type="text" placeholder="例如 Reddit">
-          </label>
-
-          <label class="field">
-            <span>站点地址</span>
-            <input id="siteUrlInput" type="text" placeholder="https://www.reddit.com/submit">
-          </label>
-          <p class="field-tip">优先填能直接进入发帖页的完整地址；如果站点首页就能发，也可以只填域名。</p>
-
-          <div class="site-form-actions">
-            <button id="saveSiteButton" class="primary-button" type="submit">保存站点</button>
-            <button id="cancelAddSiteButton" class="ghost-button" type="button">取消</button>
-          </div>
-        </form>
-
-        <div id="statusBanner" class="status-banner" hidden></div>
-
-        <div id="siteList" class="site-list"></div>
-      </section>
-    </main>
-
-    <script src="popup.js"></script>
-  </body>
-  </html>
+</html>

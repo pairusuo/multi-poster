@@ -1,4 +1,4 @@
-# Manual Multi Poster
+# Multi Poster
 
 一个用于“手动多站点发布辅助”的 Chrome / Edge Manifest V3 扩展。
 

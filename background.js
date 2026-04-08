@@ -24,6 +24,10 @@ const BUILTIN_SITES = {
 
 const PENDING_PREFIX = "pending-fill:";
 const activePendingFills = new Set();
+const STORAGE_KEYS = {
+  customSites: "sites:custom",
+  pendingCustomSite: "sites:pendingAdd"
+};
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   void handleMessage(message, sender)
@@ -42,6 +46,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   activePendingFills.delete(tabId);
   void clearPendingFill(tabId);
+});
+
+chrome.permissions.onAdded.addListener((permissions) => {
+  void maybePersistPendingCustomSite(permissions);
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
@@ -130,8 +138,6 @@ async function openAndFillBuiltinSite(siteKey, draft) {
         createdAt: Date.now()
       }
     });
-
-    void maybeFillPending(tab.id, siteKey);
   }
 
   return {
@@ -222,8 +228,6 @@ async function openAndFillCustomSite(rawSite, draft) {
       createdAt: Date.now()
     }
   });
-
-  void maybeFillPending(tab.id);
 
   return {
     ok: true,
@@ -336,6 +340,13 @@ async function sendBuiltinFillRequest(tabId, siteKey, draft, requestId = "") {
 
     return response;
   } catch (error) {
+    if (isMissingReceiverError(error)) {
+      return {
+        ok: false,
+        message: "目标页面脚本尚未就绪，请等待页面完成加载后再试。"
+      };
+    }
+
     console.error("[background] send fill failed", error);
     return {
       ok: false,
@@ -363,6 +374,44 @@ async function executeCustomFill(tabId, site, draft, requestId = "") {
       message: `${site.label} 当前页暂时无法填充，请确认已授权并已打开可编辑页面。`
     };
   }
+}
+
+async function maybePersistPendingCustomSite(permissions = {}) {
+  const siteStore = await chrome.storage.local.get([
+    STORAGE_KEYS.pendingCustomSite,
+    STORAGE_KEYS.customSites
+  ]);
+  const pendingSite = siteStore[STORAGE_KEYS.pendingCustomSite];
+  if (!pendingSite) {
+    return;
+  }
+
+  let site;
+  try {
+    site = normalizeCustomSite(pendingSite);
+  } catch (error) {
+    await chrome.storage.local.remove(STORAGE_KEYS.pendingCustomSite);
+    return;
+  }
+  const grantedOrigins = Array.isArray(permissions.origins) ? permissions.origins : [];
+  const hasPermission = grantedOrigins.includes(site.originPattern)
+    ? true
+    : await chrome.permissions.contains({
+        origins: [site.originPattern]
+      });
+
+  if (!hasPermission) {
+    return;
+  }
+
+  const storedSites = Array.isArray(siteStore[STORAGE_KEYS.customSites]) ? siteStore[STORAGE_KEYS.customSites] : [];
+  if (!storedSites.some((item) => item?.url === site.url)) {
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.customSites]: [...storedSites, site]
+    });
+  }
+
+  await chrome.storage.local.remove(STORAGE_KEYS.pendingCustomSite);
 }
 
 function fillCustomSiteDraftInPage(draft, requestId) {
@@ -755,4 +804,9 @@ function pendingKey(tabId) {
 
 async function clearPendingFill(tabId) {
   await chrome.storage.session.remove(pendingKey(tabId));
+}
+
+function isMissingReceiverError(error) {
+  const message = error instanceof Error ? error.message : `${error || ""}`;
+  return message.includes("Could not establish connection. Receiving end does not exist.");
 }
